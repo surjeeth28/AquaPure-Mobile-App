@@ -25,13 +25,20 @@ export default function ProductDetailsScreen({ route, navigation }: any) {
       ? Number(dealerPrice)
       : Number(product.price);
 
+  const stock = product.stock;
+  const outOfStock = stock !== undefined && Number(stock) <= 0;
+
   const handleAddToCart = () => {
-    addToCart({
+    const result = addToCart({
       ...product,
       price: displayPrice,
     });
 
-    Alert.alert('Success', 'Product added to cart.');
+    if (result.success) {
+      Alert.alert('Success', result.message || 'Product added to cart.');
+    } else {
+      Alert.alert('Cannot Add Product', result.message || 'Unable to add product.');
+    }
   };
 
   if (loadingRole) {
@@ -70,10 +77,12 @@ export default function ProductDetailsScreen({ route, navigation }: any) {
           </Text>
         )}
 
-        <Text style={styles.stock}>
-          {product.stock === undefined || product.stock > 0
-            ? 'In Stock'
-            : 'Out of Stock'}
+        <Text style={outOfStock ? styles.outOfStock : styles.stock}>
+          {outOfStock
+            ? 'Out of Stock'
+            : stock === undefined
+              ? 'Stock available'
+              : `${stock} item(s) available`}
         </Text>
 
         <Text style={styles.heading}>Product Description</Text>
@@ -86,13 +95,15 @@ export default function ProductDetailsScreen({ route, navigation }: any) {
         <TouchableOpacity
           style={[
             styles.cartButton,
-            product.stock === 0 && styles.disabledButton,
+            outOfStock && styles.disabledButton,
           ]}
           onPress={handleAddToCart}
-          disabled={product.stock === 0}
+          disabled={outOfStock}
         >
           <Ionicons name="cart-outline" size={22} color="#fff" />
-          <Text style={styles.buttonText}>Add to Cart</Text>
+          <Text style={styles.buttonText}>
+            {outOfStock ? 'Out of Stock' : 'Add to Cart'}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -107,28 +118,11 @@ export default function ProductDetailsScreen({ route, navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-  },
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  image: {
-    width: '100%',
-    height: 300,
-    backgroundColor: '#eef6fb',
-  },
-  content: {
-    padding: 20,
-  },
-  category: {
-    color: '#1685c5',
-    fontSize: 14,
-    fontWeight: '600',
-  },
+  container: { flex: 1, backgroundColor: '#fff' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  image: { width: '100%', height: 300, backgroundColor: '#eef6fb' },
+  content: { padding: 20 },
+  category: { color: '#1685c5', fontSize: 14, fontWeight: '600' },
   name: {
     fontSize: 25,
     fontWeight: 'bold',
@@ -141,16 +135,9 @@ const styles = StyleSheet.create({
     color: '#087fba',
     marginTop: 12,
   },
-  dealerLabel: {
-    color: '#16864b',
-    marginTop: 5,
-    fontWeight: '600',
-  },
-  stock: {
-    color: '#16864b',
-    marginTop: 8,
-    fontWeight: '600',
-  },
+  dealerLabel: { color: '#16864b', marginTop: 5, fontWeight: '600' },
+  stock: { color: '#16864b', marginTop: 8, fontWeight: '600' },
+  outOfStock: { color: '#dc2626', marginTop: 8, fontWeight: '600' },
   heading: {
     fontSize: 18,
     fontWeight: 'bold',
@@ -173,20 +160,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  disabledButton: {
-    backgroundColor: '#94a3b8',
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 17,
-    fontWeight: 'bold',
-  },
-  backButton: {
-    padding: 15,
-    alignItems: 'center',
-  },
-  backText: {
-    color: '#087fba',
-    fontWeight: '600',
-  },
+  disabledButton: { backgroundColor: '#94a3b8' },
+  buttonText: { color: '#fff', fontSize: 17, fontWeight: 'bold' },
+  backButton: { padding: 15, alignItems: 'center' },
+  backText: { color: '#087fba', fontWeight: '600' },
 });

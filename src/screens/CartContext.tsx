@@ -1,5 +1,10 @@
 
-import React, { createContext, useContext, useState } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useRef,
+  useState,
+} from 'react';
 
 export type Product = {
   id: string;
@@ -16,11 +21,16 @@ export type CartItem = {
   quantity: number;
 };
 
+type CartActionResult = {
+  success: boolean;
+  message?: string;
+};
+
 type CartContextType = {
   items: CartItem[];
-  addToCart: (product: Product) => void;
+  addToCart: (product: Product) => CartActionResult;
   removeFromCart: (id: string) => void;
-  updateQuantity: (id: string, quantity: number) => void;
+  updateQuantity: (id: string, quantity: number) => CartActionResult;
   clearCart: () => void;
   total: number;
   itemCount: number;
@@ -28,49 +38,122 @@ type CartContextType = {
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
+const getStockLimit = (product: Product): number => {
+  if (
+    product.stock === undefined ||
+    product.stock === null ||
+    product.stock === ('' as any)
+  ) {
+    return Infinity;
+  }
+
+  const stock = Number(product.stock);
+
+  return Number.isFinite(stock) ? Math.max(0, stock) : Infinity;
+};
+
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const itemsRef = useRef<CartItem[]>([]);
 
-  const addToCart = (product: Product) => {
-    setItems(current => {
-      const existing = current.find(
-        item => item.product.id === product.id
+  const commitItems = (nextItems: CartItem[]) => {
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+  };
+
+  const addToCart = (product: Product): CartActionResult => {
+    const stockLimit = getStockLimit(product);
+
+    if (stockLimit <= 0) {
+      return {
+        success: false,
+        message: 'This product is out of stock.',
+      };
+    }
+
+    const currentItems = itemsRef.current;
+    const existing = currentItems.find(
+      item => item.product.id === product.id
+    );
+
+    const currentQuantity = existing?.quantity ?? 0;
+
+    if (currentQuantity >= stockLimit) {
+      return {
+        success: false,
+        message: `Only ${stockLimit} item(s) available. You already have ${currentQuantity} in your cart.`,
+      };
+    }
+
+    let nextItems: CartItem[];
+
+    if (existing) {
+      nextItems = currentItems.map(item =>
+        item.product.id === product.id
+          ? {
+              ...item,
+              product,
+              quantity: item.quantity + 1,
+            }
+          : item
       );
+    } else {
+      nextItems = [...currentItems, { product, quantity: 1 }];
+    }
 
-      if (existing) {
-        return current.map(item =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
-      }
+    commitItems(nextItems);
 
-      return [...current, { product, quantity: 1 }];
-    });
+    return {
+      success: true,
+      message: `${product.name} added to cart.`,
+    };
   };
 
   const removeFromCart = (id: string) => {
-    setItems(current =>
-      current.filter(item => item.product.id !== id)
+    commitItems(
+      itemsRef.current.filter(item => item.product.id !== id)
     );
   };
 
-  const updateQuantity = (id: string, quantity: number) => {
-    if (quantity <= 0) {
-      removeFromCart(id);
-      return;
+  const updateQuantity = (
+    id: string,
+    quantity: number
+  ): CartActionResult => {
+    const currentItems = itemsRef.current;
+    const existing = currentItems.find(
+      item => item.product.id === id
+    );
+
+    if (!existing) {
+      return { success: false, message: 'Product not found in cart.' };
     }
 
-    setItems(current =>
-      current.map(item =>
+    if (quantity <= 0) {
+      removeFromCart(id);
+      return { success: true };
+    }
+
+    const stockLimit = getStockLimit(existing.product);
+
+    if (quantity > stockLimit) {
+      return {
+        success: false,
+        message: `Only ${stockLimit} item(s) available in stock.`,
+      };
+    }
+
+    commitItems(
+      currentItems.map(item =>
         item.product.id === id
           ? { ...item, quantity }
           : item
       )
     );
+
+    return { success: true };
   };
 
-  const clearCart = () => setItems([]);
+  const clearCart = () => commitItems([]);
 
   const total = items.reduce(
     (sum, item) => sum + item.product.price * item.quantity,
