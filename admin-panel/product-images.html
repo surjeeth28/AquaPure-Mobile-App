@@ -1,0 +1,84 @@
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AquaCare - Product Images</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 30px 16px;
+        font-family: Arial, sans-serif;
+        background: #f3f6fa;
+        color: #172033;
+      }
+      main { max-width: 950px; margin: auto; }
+      h1 { margin-bottom: 8px; }
+      .muted { color: #64748b; }
+      .panel, .product {
+        background: white;
+        padding: 20px;
+        border-radius: 12px;
+        margin: 16px 0;
+        border: 1px solid #e2e8f0;
+      }
+      input, button {
+        padding: 11px;
+        margin: 6px 0;
+        border-radius: 7px;
+        border: 1px solid #cbd5e1;
+      }
+      input[type="email"], input[type="password"] { display: block; width: 100%; }
+      button {
+        background: #075985;
+        color: white;
+        border: 0;
+        cursor: pointer;
+      }
+      button:disabled { opacity: .5; cursor: wait; }
+      .product { display: flex; gap: 18px; align-items: center; }
+      .product img {
+        width: 110px;
+        height: 110px;
+        object-fit: contain;
+        background: #f1f5f9;
+        border-radius: 8px;
+      }
+      .details { flex: 1; min-width: 0; }
+      .details h3 { margin: 0 0 8px; }
+      .status { font-size: 14px; margin-top: 8px; }
+      #products { margin-top: 20px; }
+      @media (max-width: 550px) {
+        .product { align-items: flex-start; flex-direction: column; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>AquaCare Product Images</h1>
+      <p class="muted">Upload matching product images to Cloudinary and save their URLs in Firestore.</p>
+
+      <section class="panel" id="loginPanel">
+        <h2>Admin Login</h2>
+        <form id="loginForm">
+          <input id="email" type="email" placeholder="Admin email" required />
+          <input id="password" type="password" placeholder="Admin password" required />
+          <button type="submit">Login</button>
+        </form>
+        <p class="status" id="loginStatus"></p>
+      </section>
+
+      <section id="dashboard" hidden>
+        <div class="panel">
+          <strong id="welcome"></strong>
+          <p id="count" class="muted">Loading products...</p>
+          <button id="logoutButton">Logout</button>
+        </div>
+        <div id="products"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/product-images.ts"></script>
+  </body>
+</html>

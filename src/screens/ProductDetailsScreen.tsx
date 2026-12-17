@@ -1,72 +1,192 @@
 
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Alert
+  View,
+  Text,
+  Image,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Alert,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useCart, Product } from './CartContext';
+import { useAccountRole } from '../services/useAccountRole';
 
-export default function ProductDetailsScreen() {
-  const [quantity, setQuantity] = useState(1);
+export default function ProductDetailsScreen({ route, navigation }: any) {
+  const { product } = route.params as { product: Product };
+  const { addToCart } = useCart();
+  const { role, loadingRole } = useAccountRole();
 
-  const price = 12999;
+  const dealerPrice = (product as any).dealerPrice;
+
+  const displayPrice =
+    role === 'dealer' && dealerPrice != null
+      ? Number(dealerPrice)
+      : Number(product.price);
+
+  const handleAddToCart = () => {
+    addToCart({
+      ...product,
+      price: displayPrice,
+    });
+
+    Alert.alert('Success', 'Product added to cart.');
+  };
+
+  if (loadingRole) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.description}>Loading product...</Text>
+      </View>
+    );
+  }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.image}>
-        <Text style={styles.emoji}>💧</Text>
-        <Text style={styles.imageText}>AquaCare Premium RO</Text>
-      </View>
+    <ScrollView style={styles.container}>
+      <Image
+        source={{
+          uri: product.image ||
+            'https://images.unsplash.com/photo-1548839140-29a749e1cf4d?w=800',
+        }}
+        style={styles.image}
+        resizeMode="cover"
+      />
 
-      <Text style={styles.title}>Aqua RO Water Purifier</Text>
-      <Text style={styles.rating}>⭐ 4.8 | Best Seller</Text>
-      <Text style={styles.price}>₹{price.toLocaleString('en-IN')}</Text>
+      <View style={styles.content}>
+        <Text style={styles.category}>
+          {product.category || 'Water Purifier'}
+        </Text>
 
-      <Text style={styles.description}>
-        Advanced multi-stage purification system
-        for clean, safe and healthy drinking water.
-      </Text>
+        <Text style={styles.name}>{product.name}</Text>
 
-      <Text style={styles.heading}>Quantity</Text>
+        <Text style={styles.price}>
+          ₹{displayPrice.toLocaleString('en-IN')}
+        </Text>
 
-      <View style={styles.quantity}>
-        <TouchableOpacity onPress={() => setQuantity(Math.max(1, quantity - 1))}>
-          <Text style={styles.symbol}>−</Text>
+        {role === 'dealer' && dealerPrice != null && (
+          <Text style={styles.dealerLabel}>
+            Dealer Wholesale Price
+          </Text>
+        )}
+
+        <Text style={styles.stock}>
+          {product.stock === undefined || product.stock > 0
+            ? 'In Stock'
+            : 'Out of Stock'}
+        </Text>
+
+        <Text style={styles.heading}>Product Description</Text>
+
+        <Text style={styles.description}>
+          {product.description ||
+            'High-quality AquaCare water purification product designed to provide clean and safe drinking water.'}
+        </Text>
+
+        <TouchableOpacity
+          style={[
+            styles.cartButton,
+            product.stock === 0 && styles.disabledButton,
+          ]}
+          onPress={handleAddToCart}
+          disabled={product.stock === 0}
+        >
+          <Ionicons name="cart-outline" size={22} color="#fff" />
+          <Text style={styles.buttonText}>Add to Cart</Text>
         </TouchableOpacity>
 
-        <Text style={styles.count}>{quantity}</Text>
-
-        <TouchableOpacity onPress={() => setQuantity(quantity + 1)}>
-          <Text style={styles.symbol}>+</Text>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.backText}>Continue Shopping</Text>
         </TouchableOpacity>
       </View>
-
-      <Text style={styles.total}>
-        Total: ₹{(price * quantity).toLocaleString('en-IN')}
-      </Text>
-
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() => Alert.alert('Added to Cart', 'Product added successfully!')}
-      >
-        <Text style={styles.buttonText}>Add to Cart</Text>
-      </TouchableOpacity>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F9FD', padding: 22, justifyContent: 'center' },
-  image: { height: 230, backgroundColor: '#E5F3FF', borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-  emoji: { fontSize: 85 },
-  imageText: { color: '#0756A5', fontWeight: 'bold' },
-  title: { fontSize: 25, fontWeight: 'bold', color: '#172B4D', marginTop: 25 },
-  rating: { color: '#718096', marginTop: 10 },
-  price: { color: '#0756A5', fontSize: 25, fontWeight: 'bold', marginTop: 15 },
-  description: { color: '#718096', fontSize: 15, lineHeight: 23, marginTop: 15 },
-  heading: { fontSize: 17, fontWeight: 'bold', marginTop: 25 },
-  quantity: { flexDirection: 'row', alignItems: 'center', gap: 25, marginTop: 15 },
-  symbol: { fontSize: 25, color: '#0756A5', backgroundColor: '#E5F3FF', paddingHorizontal: 15, borderRadius: 8 },
-  count: { fontSize: 20, fontWeight: 'bold' },
-  total: { fontSize: 20, fontWeight: 'bold', marginTop: 25, color: '#172B4D' },
-  button: { backgroundColor: '#0756A5', padding: 17, borderRadius: 12, alignItems: 'center', marginTop: 25 },
-  buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: 'bold' },
+  container: {
+    flex: 1,
+    backgroundColor: '#fff',
+  },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  image: {
+    width: '100%',
+    height: 300,
+    backgroundColor: '#eef6fb',
+  },
+  content: {
+    padding: 20,
+  },
+  category: {
+    color: '#1685c5',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  name: {
+    fontSize: 25,
+    fontWeight: 'bold',
+    color: '#123047',
+    marginTop: 8,
+  },
+  price: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#087fba',
+    marginTop: 12,
+  },
+  dealerLabel: {
+    color: '#16864b',
+    marginTop: 5,
+    fontWeight: '600',
+  },
+  stock: {
+    color: '#16864b',
+    marginTop: 8,
+    fontWeight: '600',
+  },
+  heading: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginTop: 25,
+    color: '#123047',
+  },
+  description: {
+    fontSize: 15,
+    lineHeight: 23,
+    color: '#64748b',
+    marginTop: 10,
+  },
+  cartButton: {
+    backgroundColor: '#087fba',
+    padding: 16,
+    borderRadius: 12,
+    marginTop: 30,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+  },
+  disabledButton: {
+    backgroundColor: '#94a3b8',
+  },
+  buttonText: {
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: 'bold',
+  },
+  backButton: {
+    padding: 15,
+    alignItems: 'center',
+  },
+  backText: {
+    color: '#087fba',
+    fontWeight: '600',
+  },
 });

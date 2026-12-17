@@ -4,7 +4,7 @@ import {
   View, Text, TouchableOpacity, StyleSheet,
   FlatList, Alert,
 } from 'react-native';
-import { useCart } from '../services/CartContext';
+import { useCart } from './CartContext';
 
 export default function CartScreen({ navigation }: any) {
   const { items, total, updateQuantity, removeFromCart } = useCart();
