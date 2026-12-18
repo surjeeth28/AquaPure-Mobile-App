@@ -12,8 +12,9 @@ import {
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Location from 'expo-location';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../services/firebase';
+
+import { auth } from '../services/firebase';
+import { placeOrderWithStockDeduction } from '../services/orderService';
 import { useCart } from './CartContext';
 
 const MAP_HTML = `
@@ -21,8 +22,7 @@ const MAP_HTML = `
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
   <style>
     html, body, #map { height: 100%; width: 100%; margin: 0; }
   </style>
@@ -69,7 +69,8 @@ const MAP_HTML = `
 
 export default function CheckoutScreen({ navigation }: any) {
   const { items, total, clearCart } = useCart();
- const mapRef = useRef<WebView<{}> | null>(null);
+
+  const mapRef = useRef<WebView<{}> | null>(null);
 
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
@@ -78,6 +79,65 @@ export default function CheckoutScreen({ navigation }: any) {
   const [loading, setLoading] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [gettingLocation, setGettingLocation] = useState(false);
+  const [resolvingAddress, setResolvingAddress] = useState(false);
+  const [mapError, setMapError] = useState(false);
+
+  const updateAddressFromCoordinates = async (
+    lat: number,
+    lng: number
+  ) => {
+    try {
+      setResolvingAddress(true);
+
+      const results = await Location.reverseGeocodeAsync({
+        latitude: lat,
+        longitude: lng,
+      });
+
+      if (!results || results.length === 0) {
+        Alert.alert(
+          'Address unavailable',
+          'Please enter your delivery address manually.'
+        );
+        return;
+      }
+
+      const result = results[0];
+
+      const addressParts = [
+        result.name,
+        result.street,
+        result.district,
+        result.city,
+        result.subregion,
+        result.region,
+        result.postalCode,
+        result.country,
+      ].filter(
+        (part, index, array) =>
+          Boolean(part) && array.indexOf(part) === index
+      );
+
+      const formattedAddress = addressParts.join(', ');
+
+      if (formattedAddress) {
+        setAddress(formattedAddress);
+      } else {
+        Alert.alert(
+          'Address unavailable',
+          'Please enter your delivery address manually.'
+        );
+      }
+    } catch (error) {
+      console.log('Reverse geocoding error:', error);
+      Alert.alert(
+        'Address error',
+        'Unable to detect address automatically. Please enter it manually.'
+      );
+    } finally {
+      setResolvingAddress(false);
+    }
+  };
 
   useEffect(() => {
     if (mapReady && latitude !== null && longitude !== null) {
@@ -96,8 +156,8 @@ export default function CheckoutScreen({ navigation }: any) {
 
       if (permission.status !== 'granted') {
         Alert.alert(
-          'Location permission',
-          'Please allow location access to select your delivery location.'
+          'Location permission denied',
+          'You can enter your delivery address manually below.'
         );
         return;
       }
@@ -106,32 +166,61 @@ export default function CheckoutScreen({ navigation }: any) {
         accuracy: Location.Accuracy.Balanced,
       });
 
-      setLatitude(location.coords.latitude);
-      setLongitude(location.coords.longitude);
+      const lat = location.coords.latitude;
+      const lng = location.coords.longitude;
+
+      setLatitude(lat);
+      setLongitude(lng);
+
+      await updateAddressFromCoordinates(lat, lng);
     } catch (error: any) {
       Alert.alert(
-        'Location error',
-        error.message || 'Unable to get your current location.'
+        'Location unavailable',
+        'You can enter your delivery address manually.'
       );
     } finally {
       setGettingLocation(false);
     }
   };
 
-  const handleMapMessage = (event: any) => {
+  const handleMapMessage = async (event: any) => {
     try {
       const location = JSON.parse(event.nativeEvent.data);
 
-      setLatitude(location.latitude);
-      setLongitude(location.longitude);
+      const lat = Number(location.latitude);
+      const lng = Number(location.longitude);
+
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        return;
+      }
+
+      setLatitude(lat);
+      setLongitude(lng);
+
+      await updateAddressFromCoordinates(lat, lng);
     } catch {
-      Alert.alert('Map error', 'Unable to read the selected location.');
+      Alert.alert('Map error', 'Unable to read selected location.');
     }
   };
 
+  const handlePhoneChange = (value: string) => {
+    setPhone(value.replace(/[^0-9]/g, '').slice(0, 10));
+  };
+
   const placeOrder = async () => {
-    if (!address.trim() || !phone.trim()) {
-      Alert.alert('Required', 'Please enter your address and phone number.');
+    if (!address.trim()) {
+      Alert.alert(
+        'Address required',
+        'Please enter your complete delivery address.'
+      );
+      return;
+    }
+
+    if (!/^[6-9][0-9]{9}$/.test(phone)) {
+      Alert.alert(
+        'Invalid phone number',
+        'Please enter a valid 10-digit Indian mobile number.'
+      );
       return;
     }
 
@@ -140,20 +229,17 @@ export default function CheckoutScreen({ navigation }: any) {
       return;
     }
 
-    if (latitude === null || longitude === null) {
-      Alert.alert(
-        'Location required',
-        'Please select your delivery location on the map or use your current location.'
-      );
+    if (resolvingAddress) {
+      Alert.alert('Please wait', 'Address detection is still in progress.');
       return;
     }
 
     try {
       setLoading(true);
 
-      await addDoc(collection(db, 'orders'), {
+      const orderData: Record<string, any> = {
         userId: auth.currentUser.uid,
-        customerEmail: auth.currentUser.email,
+        customerEmail: auth.currentUser.email || '',
         items: items.map(item => ({
           productId: item.product.id,
           name: item.product.name,
@@ -162,31 +248,51 @@ export default function CheckoutScreen({ navigation }: any) {
         })),
         total,
         address: address.trim(),
-        phone: phone.trim(),
-        location: {
-          latitude,
-          longitude,
-        },
+        phone,
         status: 'Pending',
         paymentMethod: 'Cash on Delivery',
-        createdAt: serverTimestamp(),
-      });
+      };
+
+      // Save coordinates only when the customer selected a location.
+      if (latitude !== null && longitude !== null) {
+        orderData.location = {
+          latitude,
+          longitude,
+        };
+      }
+
+      const orderItems = items.map(item => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+      }));
+
+      const result = await placeOrderWithStockDeduction(
+        orderData,
+        orderItems
+      );
 
       clearCart();
 
       Alert.alert(
         'Order placed!',
-        'Your AquaCare order was placed successfully.',
+        `Your AquaCare order was placed successfully.\nOrder ID: ${result.orderId}`,
         [
           {
             text: 'View Orders',
-            onPress: () =>
-              navigation.navigate('Main', { screen: 'Orders' }),
+            onPress: () => {
+              navigation.navigate(
+                'Main' as never,
+                { screen: 'Orders' } as never
+              );
+            },
           },
         ]
       );
     } catch (error: any) {
-      Alert.alert('Order failed', error.message);
+      Alert.alert(
+        'Order failed',
+        error.message || 'Unable to place your order. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -196,47 +302,66 @@ export default function CheckoutScreen({ navigation }: any) {
     <ScrollView style={styles.container}>
       <Text style={styles.heading}>Checkout</Text>
 
-      <Text style={styles.label}>Delivery Address</Text>
+      <Text style={styles.label}>Delivery Address *</Text>
 
       <TextInput
         style={styles.input}
-        placeholder="Enter full delivery address"
+        placeholder="Enter house number, street, area, city and PIN code"
         value={address}
         onChangeText={setAddress}
         multiline
+        textAlignVertical="top"
       />
 
-      <Text style={styles.label}>Select Delivery Location</Text>
+      {resolvingAddress && (
+        <Text style={styles.addressHint}>
+          Detecting delivery address...
+        </Text>
+      )}
+
+      <Text style={styles.label}>Delivery Location (Optional)</Text>
 
       <TouchableOpacity
         style={styles.locationButton}
         onPress={getCurrentLocation}
-        disabled={gettingLocation}
+        disabled={gettingLocation || resolvingAddress}
       >
         {gettingLocation ? (
           <ActivityIndicator color="#fff" />
         ) : (
-          <Text style={styles.buttonText}>
-            Use My Current Location
-          </Text>
+          <Text style={styles.buttonText}>Use My Current Location</Text>
         )}
       </TouchableOpacity>
 
       <Text style={styles.mapHint}>
-        You can also tap anywhere on the map to select your delivery location.
+        You can select a location on the map, or skip this step and enter
+        your delivery address manually.
       </Text>
 
-      <View style={styles.mapContainer}>
-        <WebView<{}> 
-          ref={mapRef}
-          source={{ html: MAP_HTML }}
-          onMessage={handleMapMessage}
-          onLoadEnd={() => setMapReady(true)}
-          javaScriptEnabled
-          domStorageEnabled
-          style={styles.map}
-        />
-      </View>
+      {!mapError && (
+        <View style={styles.mapContainer}>
+          <WebView
+            ref={mapRef}
+            source={{ html: MAP_HTML }}
+            onMessage={handleMapMessage}
+            onLoadEnd={() => setMapReady(true)}
+            onError={() => setMapError(true)}
+            onHttpError={() => setMapError(true)}
+            javaScriptEnabled
+            domStorageEnabled
+            style={styles.map}
+          />
+        </View>
+      )}
+
+      {mapError && (
+        <View style={styles.manualNotice}>
+          <Text style={styles.manualNoticeText}>
+            Map is currently unavailable. Please enter your delivery address
+            manually above. You can still place your order.
+          </Text>
+        </View>
+      )}
 
       {latitude !== null && longitude !== null && (
         <View style={styles.coordinates}>
@@ -249,14 +374,15 @@ export default function CheckoutScreen({ navigation }: any) {
         </View>
       )}
 
-      <Text style={styles.label}>Phone Number</Text>
+      <Text style={styles.label}>Phone Number *</Text>
 
       <TextInput
         style={styles.input}
-        placeholder="Enter phone number"
+        placeholder="Enter 10-digit mobile number"
         value={phone}
-        onChangeText={setPhone}
-        keyboardType="phone-pad"
+        onChangeText={handlePhoneChange}
+        keyboardType="number-pad"
+        maxLength={10}
       />
 
       <View style={styles.summary}>
@@ -269,9 +395,9 @@ export default function CheckoutScreen({ navigation }: any) {
       </View>
 
       <TouchableOpacity
-        style={styles.button}
+        style={[styles.button, loading && styles.disabledButton]}
         onPress={placeOrder}
-        disabled={loading}
+        disabled={loading || resolvingAddress}
       >
         {loading ? (
           <ActivityIndicator color="#fff" />
@@ -311,6 +437,11 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     minHeight: 50,
   },
+  addressHint: {
+    color: '#087E8B',
+    marginTop: -12,
+    marginBottom: 15,
+  },
   locationButton: {
     backgroundColor: '#087E8B',
     padding: 15,
@@ -321,6 +452,7 @@ const styles = StyleSheet.create({
   mapHint: {
     color: '#718096',
     marginBottom: 10,
+    lineHeight: 20,
   },
   mapContainer: {
     height: 300,
@@ -332,6 +464,16 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+  manualNotice: {
+    backgroundColor: '#FFF7E6',
+    padding: 14,
+    borderRadius: 10,
+    marginBottom: 15,
+  },
+  manualNoticeText: {
+    color: '#8A5A00',
+    lineHeight: 20,
   },
   coordinates: {
     backgroundColor: '#E6F4EA',
@@ -363,6 +505,9 @@ const styles = StyleSheet.create({
     padding: 17,
     borderRadius: 10,
     alignItems: 'center',
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   buttonText: {
     color: '#fff',
